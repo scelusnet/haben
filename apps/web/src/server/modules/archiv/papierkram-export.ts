@@ -130,9 +130,15 @@ async function archiveOriginal(actor: string, bytes: Uint8Array, filename: strin
   return added.id;
 }
 
-function guessYear(filename: string): number | null {
-  const match = /(20\d{2})/.exec(filename);
-  return match ? Number(match[1]) : null;
+/**
+ * Geschäftsjahr aus dem ZIP-Namen. Papierkram hängt oft das Export-Datum vorn
+ * (`…_2026-12-12_…_csv_and_pdf_2025.zip`); maßgeblich ist `csv_and_pdf_20xx` bzw. die letzte Jahreszahl (#3026).
+ */
+export function guessYear(filename: string): number | null {
+  const bySuffix = /csv_and_pdf_(20\d{2})/i.exec(filename);
+  if (bySuffix) return Number(bySuffix[1]);
+  const years = [...filename.matchAll(/(20\d{2})/g)].map((m) => Number(m[1]));
+  return years.length > 0 ? years[years.length - 1]! : null;
 }
 
 async function importContacts(

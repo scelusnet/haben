@@ -96,6 +96,49 @@ describe("Papierkram-Export CSV", () => {
     expect(mapped.find((t) => t.accountId === "11" && t.amount === 12_000)?.accountIban).toBe("DE89370400440532013000");
   });
 
+  it("ordnet ohne ID-Spalte Konten über Kontonummer und behält cleared (#3026)", () => {
+    const accounts = readBankverbindungenCsv(
+      strToU8(
+        [
+          "Name;Kontonummer;BLZ;IBAN;BIC;Hausbank;Benutzerkennung;Kundenkennung",
+          "Nordlicht Bank;7;;DE89370400440532013000;COBADEFFXXX;ja;;",
+          "Kartenkasse SumUp;9;;IE96SUMU99036510848057;SUMUIE22XXX;nein;;",
+        ].join("\n"),
+      ),
+    );
+    expect(accounts.map((a) => [a.id, a.name])).toEqual([
+      ["7", "Nordlicht Bank"],
+      ["9", "Kartenkasse SumUp"],
+    ]);
+    const header =
+      "Status;Zahlungswert;Zahlungswährung;Storniert;Kunden-Referenz;Instref;GV-Code;Kategorie;Verwendungszweck;Primanota;SEPA?;Absender-IBAN;Absender-BIC;Absender-Kontonummer;Absender-BLZ;Absender-Währung;Absender-Name;Saldo-Wert;Saldo-Währung;Saldo-Zeitpunkt;Bankverbindung-ID;Valuta;Buchungsdatum;Importierungsdatum";
+    const twin =
+      'imported;10,00;EUR;nein;"";"";"";Transfer;Doppelt;"";ja;"";"";"";"";EUR;Muster GmbH;10.0;EUR;01.02.2026;7;"";01.02.2026;02.02.2026';
+    const rows = readKontoumsaetzeCsv(
+      strToU8(
+        [
+          header,
+          'cleared;25,00;EUR;nein;"";PK-CLR-1;"";Transfer;Gutschrift;"";ja;"";"";"";"";EUR;Beispiel AG;25.0;EUR;03.02.2026;7;"";03.02.2026;04.02.2026',
+          twin,
+          twin,
+          'imported;-3,50;EUR;nein;"";"";"";Card;Kaffee;"";nein;"";"";"";"";EUR;Café Beispiel;0;EUR;05.02.2026;9;"";05.02.2026;06.02.2026',
+        ].join("\n"),
+      ),
+    );
+    const mapped = mapPapierkramBankTransactions(rows, accounts);
+    expect(mapped).toHaveLength(4);
+    expect(mapped.filter((t) => t.status === "cleared")).toHaveLength(1);
+    expect(mapped.filter((t) => t.amount === 1000)).toHaveLength(2);
+    expect(mapped.find((t) => t.externalId === "PK-CLR-1")).toMatchObject({
+      accountName: "Nordlicht Bank",
+      accountIban: "DE89370400440532013000",
+    });
+    expect(mapped.find((t) => t.accountId === "9")).toMatchObject({
+      accountName: "Kartenkasse SumUp",
+      accountKind: "offline",
+    });
+  });
+
   it("liest Zahlungseingänge mit ISO-Datum und Belegbezug", () => {
     const rows = readZahlungseingaengeCsv(fixture("Zahlungseingaenge.csv"));
     expect(rows).toEqual(
@@ -270,6 +313,19 @@ describe("Papierkram-Export ZIP", () => {
     expect(withoutPdf.withoutFile).toBe(7);
     expect(withoutPdf.warnings.some((w) => /ohne zugeordnetes PDF/.test(w))).toBe(true);
     expect(() => readPapierkramExport(zipSync({ "andere.csv": strToU8("a;b") }))).toThrow(PapierkramExportError);
+  });
+
+  it("liest Pflicht-CSVs auch aus dem Ordner CSV/ (#3026)", () => {
+    const preview = readPapierkramExport(
+      zipSync({
+        "CSV/Kontakte.csv": fixture("Kontakte.csv"),
+        "CSV/Rechnungen.csv": fixture("Rechnungen.csv"),
+        "CSV/Belege.csv": fixture("Belege.csv"),
+        "CSV/Zahlungseingaenge.csv": fixture("Zahlungseingaenge.csv"),
+      }),
+    );
+    expect(preview.contacts.length).toBeGreaterThan(0);
+    expect(preview.vouchers.length).toBeGreaterThan(0);
   });
 
   it("lehnt getarnte Nicht-PDFs ab und bereinigt Backslash-Pfade im ZIP", () => {

@@ -17,14 +17,24 @@ function accountKind(account: PapierkramBankAccount | undefined): PapierkramBank
   return "bank";
 }
 
-function externalIdOf(row: PapierkramExportBankRow): string {
+/** Ohne Instref: Fingerprint inkl. Zeilenindex, damit identische CSV-Zeilen nicht zusammenfallen (#3026). */
+function externalIdOf(row: PapierkramExportBankRow, rowIndex: number): string {
   const instref = text(row.instref);
   if (instref) return instref;
   return createHash("sha256")
     .update(
-      [row.accountId, row.date, String(row.amount), row.purpose, row.counterpartyName, row.counterpartyIban, row.balanceAt, row.importedAt, row.status].join(
-        "|",
-      ),
+      [
+        row.accountId,
+        row.date,
+        String(row.amount),
+        row.purpose,
+        row.counterpartyName,
+        row.counterpartyIban,
+        row.balanceAt,
+        row.importedAt,
+        row.status,
+        String(rowIndex),
+      ].join("|"),
       "utf8",
     )
     .digest("hex");
@@ -32,15 +42,16 @@ function externalIdOf(row: PapierkramExportBankRow): string {
 
 /**
  * Bildet Kontoumsätze auf Archivzeilen ab (wie sevDesk → legacy_bank_transactions).
- * Bankverbindungen ohne ID-Spalte liefern nur Name/IBAN, wenn die CSV eine ID hat.
+ * Status `imported`, `discarded` und `cleared` landen alle im Archiv (#3026).
+ * Kontoname/IBAN aus `Bankverbindungen.csv` über die ID (oder Kontonummer / Zeilenindex ohne ID-Spalte).
  */
 export function mapPapierkramBankTransactions(rows: PapierkramExportBankRow[], accounts: PapierkramBankAccount[]): PapierkramBankTransaction[] {
   const byId = new Map(accounts.filter((a) => a.id).map((a) => [a.id, a]));
   const seen = new Set<string>();
   const out: PapierkramBankTransaction[] = [];
-  for (const row of rows) {
+  for (const [rowIndex, row] of rows.entries()) {
     if (!row.accountId || !row.date) continue;
-    const externalId = externalIdOf(row);
+    const externalId = externalIdOf(row, rowIndex);
     if (seen.has(externalId)) continue;
     seen.add(externalId);
     const account = byId.get(row.accountId);

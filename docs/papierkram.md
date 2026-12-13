@@ -15,16 +15,16 @@ Export in Papierkram: **Einstellungen › Export** (eine ZIP je Geschäftsjahr).
 
 ## ZIP-Aufbau
 
-Typische Ordner (Namen können leicht abweichen; Haben sucht die Dateien rekursiv):
+Typische Ordner (Namen können leicht abweichen; Haben sucht die Dateien rekursiv). Der CSV-Ordner heißt je nach Export `CSVs/` oder `CSV/`:
 
 | Pfad / Datei | Inhalt |
 | --- | --- |
-| `CSVs/Kontakte.csv` | Stammdaten Kunden/Lieferanten |
+| `CSVs/Kontakte.csv` bzw. `CSV/Kontakte.csv` | Stammdaten Kunden/Lieferanten |
 | `CSVs/Rechnungen.csv` | Ausgangsrechnungen |
 | `CSVs/Belege.csv` | Eingangsbelege |
 | `CSVs/Zahlungseingänge.csv` | Zahlungszeilen (auch ohne Umlaut im Dateinamen) |
 | `CSVs/Kontoumsätze.csv` | Bankumsätze (optional; auch ohne Umlaut im Dateinamen) |
-| `CSVs/Bankverbindungen.csv` | Konten zu den Umsätzen (optional; ID-Spalte wenn vorhanden) |
+| `CSVs/Bankverbindungen.csv` | Konten zu den Umsätzen (optional; ID sonst Kontonummer/Zeile) |
 | `CSVs/Zeiteinträge.csv` | Zeiteinträge → [Leistungen](leistungen.md) (optional; auch ohne Umlaut) |
 | `CSVs/Waren_oder_Dienstleistungen.csv` | Artikelstammdaten (optional) |
 | `CSVs/Angebote.csv` | Angebote → Archiv-Auftragsdokumente (optional) |
@@ -78,7 +78,9 @@ Aus `Kontakte.csv`: Name, Rolle (Kunde/Lieferant), Nummer, Anschrift, E-Mail, Te
 
 ### Kontoumsätze
 
-Aus `Kontoumsätze.csv` und optional `Bankverbindungen.csv`: alle Zeilen (auch `discarded`) landen in `legacy_bank_transactions` unter der Quelle `papierkram-export` — **nur Archiv**, nicht gebucht und nicht im Bankabgleich (wie die Bankumsätze aus sevDesk). `Bankverbindung-ID` ist die Kontokennung; Name und IBAN kommen aus `Bankverbindungen.csv`, wenn dort eine ID-Spalte steht. Ohne eigene Umsatz-ID (`Instref`) bildet Haben eine stabile Kennung aus Konto, Datum, Betrag und weiteren Feldern. Im Jahresexport erscheinen sie unter `lexoffice/bankumsaetze.csv`, ohne Tage, die Haben für dasselbe Konto selbst führt.
+Aus `Kontoumsätze.csv` und optional `Bankverbindungen.csv`: alle Zeilen mit Status `imported`, `discarded` oder `cleared` landen in `legacy_bank_transactions` unter der Quelle `papierkram-export` — **nur Archiv**, nicht gebucht und nicht im Bankabgleich (wie die Bankumsätze aus sevDesk). `Bankverbindung-ID` ist die Kontokennung; Name und IBAN kommen aus `Bankverbindungen.csv` über die ID-Spalte, sonst über die Kontonummer oder die 1-basierte Zeilennummer der Bankverbindung. Ohne eigene Umsatz-ID (`Instref`) bildet Haben eine Kennung aus Konto, Datum, Betrag und weiteren Feldern **einschließlich Zeilenindex**, damit identische CSV-Zeilen nicht zusammenfallen. Im Jahresexport erscheinen sie unter `lexoffice/bankumsaetze.csv`, ohne Tage, die Haben für dasselbe Konto selbst führt.
+
+Das Geschäftsjahr der abgelegten Original-ZIP kommt aus dem Dateinamen: zuerst `csv_and_pdf_20xx`, sonst die **letzte** Jahreszahl (nicht das Export-Datum am Anfang des Namens).
 
 ### Zeiteinträge {#zeiteintraege}
 

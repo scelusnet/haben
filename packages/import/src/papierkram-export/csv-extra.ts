@@ -2,20 +2,29 @@ import type { Cents } from "@haben/core";
 import { amountOf, cell, dateOf, indexOf, recordOf, requireColumn, rowsOf } from "./csv.ts";
 import type { PapierkramBankAccount, PapierkramExportBankRow, PapierkramExportTimeRow } from "./types.ts";
 
-/** Liest Bankverbindungen.csv (ID-Spalte optional; ohne ID nur Name/IBAN für die Vorschau) */
+/**
+ * Liest Bankverbindungen.csv. ID-Spalte optional (#3026): fehlt sie, gilt zuerst die Kontonummer
+ * (wenn gesetzt), sonst die 1-basierte Zeilennummer — damit Name/IBAN an Umsätze mit passender
+ * `Bankverbindung-ID` hängen.
+ */
 export function readBankverbindungenCsv(bytes: Uint8Array): PapierkramBankAccount[] {
   const { header, rows } = rowsOf(bytes, "Bankverbindungen.csv");
   const name = requireColumn(header, ["Name"], "Bankverbindungen.csv");
   const id = indexOf(header, ["ID", "Bankverbindung-ID", "Bankverbindung ID"]);
+  const kontonummer = indexOf(header, ["Kontonummer"]);
   const iban = indexOf(header, ["IBAN"]);
   const bic = indexOf(header, ["BIC"]);
-  return rows.map((row) => ({
-    id: id >= 0 ? cell(row, id) : "",
-    name: cell(row, name),
-    iban: iban >= 0 ? cell(row, iban) : "",
-    bic: bic >= 0 ? cell(row, bic) : "",
-    raw: recordOf(header, row),
-  }));
+  return rows.map((row, index) => {
+    const fromId = id >= 0 ? cell(row, id) : "";
+    const fromKonto = kontonummer >= 0 ? cell(row, kontonummer) : "";
+    return {
+      id: fromId || fromKonto || String(index + 1),
+      name: cell(row, name),
+      iban: iban >= 0 ? cell(row, iban) : "",
+      bic: bic >= 0 ? cell(row, bic) : "",
+      raw: recordOf(header, row),
+    };
+  });
 }
 
 /** Liest Zeiteinträge.csv (auch ohne Umlaut im Dateinamen) */

@@ -30,6 +30,16 @@ function sampleZip(): Uint8Array {
   });
 }
 
+describe("Papierkram-Export: Archivjahr aus Dateiname (#3026)", () => {
+  it("nimmt csv_and_pdf_20xx bzw. die letzte Jahreszahl, nicht das Export-Datum", async () => {
+    const { guessYear } = await import("./papierkram-export.ts");
+    expect(guessYear("export_demo_papierkram_2026-12-12_213240_csv_and_pdf_2025.zip")).toBe(2025);
+    expect(guessYear("export_demo_papierkram_2026-12-12_213240_csv_and_pdf_2026.zip")).toBe(2026);
+    expect(guessYear("papierkram-jahr-2024.zip")).toBe(2024);
+    expect(guessYear("ohne-jahr.zip")).toBe(null);
+  });
+});
+
 describe.skipIf(!testDatabaseUrl)("Papierkram-Export-Import (Postgres)", () => {
   let pk: typeof import("./papierkram-export.ts");
   let legacy: typeof import("./legacy-open.ts");
