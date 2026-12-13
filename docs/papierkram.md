@@ -64,6 +64,7 @@ Trennzeichen `;`, Beträge deutsch (`1.234,56`), UTF-8.
 | Rechnung (nicht Entwurf) | Archivbeleg, Richtung Einnahme, ID `papierkram-export/invoice/<Rechnungsnr.>` |
 | Beleg | Archivbeleg, Richtung Ausgabe, Beträge positiv (Vorzeichen aus der CSV nur für Gutschrift-Erkennung), ID `papierkram-export/expense/<Belegnummer>` |
 | `Typ` Abschlag/Anzahlung | `downpaymentinvoice` |
+| `Typ` Stornorechnung (negatives Brutto) | `creditnote`; im [Abgleich je Jahr](umzug.md#schritt-5-abgleich-je-jahr) zählt sie nicht mit, wenn das Original denselben Nummernstamm hat und `voided` ist (sonst minderte sie die Einnahmen zusätzlich, #3022) |
 | Status bezahlt / `paid` | Zahlungsstand `balanced` |
 | `partially_paid` bzw. mehrere Zahlungszeilen | `partlyPaid`, offener Rest = \|Brutto\| − Summe \|Zahlungen\| |
 | Privatanteil, Herkunftsort, Kategorie | Rohdaten / Bemerkung; **keine** Privatanteil-Buchung |

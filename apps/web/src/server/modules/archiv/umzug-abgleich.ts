@@ -44,7 +44,12 @@ async function reconciliationData() {
   // der Export-ZIP von sevDesk: Darlehen, Privates, Steuern und Zinsen stehen dort als Beleg ohne Kategorie (#1105).
   // Storniertes Original einer Berichtigung (voided) zählt nicht doppelt. Es bleibt in `classified`: Dateistand und
   // letzte Rechnungsnummer gelten weiterhin dafür; die Belegliste zeigt es ohnehin (#2705).
-  const figures = classified.filter((v) => !ARCHIVE_ONLY_SOURCES.has(v.source) && v.status !== "voided");
+  // Papierkram: zur stornierten Rechnung gehört eine Stornorechnung (creditnote, oft `…-S`); das Original fällt schon
+  // als voided raus, die Stornorechnung würde die Einnahmen sonst noch einmal mindern (#3022).
+  const papierkramStornoCreditnotes = papierkramStornoCreditnoteIds(classified);
+  const figures = classified.filter(
+    (v) => !ARCHIVE_ONLY_SOURCES.has(v.source) && v.status !== "voided" && !papierkramStornoCreditnotes.has(v.lexofficeId),
+  );
   const businessRows = figures.filter((v) => !v.neutral);
   // Eine einmal vergebene Rechnungsnummer bleibt vergeben, auch wenn der Beleg storniert wurde; anders als `figures`
   // nehmen die Nummernzeilen das stornierte Original daher weiter mit (#2705).
@@ -103,6 +108,33 @@ async function reconciliationData() {
 }
 
 export type ReconciliationData = Awaited<ReturnType<typeof reconciliationData>>;
+
+/**
+ * Papierkram exportiert Storno als Paar: Original (`voided`) plus Stornorechnung (`creditnote`, Nummer oft
+ * `…-S` oder `…-1`). Basisnummer = Prefix vor dem letzten `-…`; nur wenn dazu ein voided-Original existiert.
+ */
+export function papierkramStornoCreditnoteIds(
+  vouchers: { source: string; type: string; status: string; number: string; lexofficeId: string }[],
+): Set<string> {
+  const voided = new Set(
+    vouchers.filter((v) => v.source === "papierkram-export" && v.status === "voided" && v.number).map((v) => v.number),
+  );
+  const ids = new Set<string>();
+  if (voided.size === 0) return ids;
+  for (const v of vouchers) {
+    if (v.source !== "papierkram-export" || v.type !== "creditnote" || !v.number) continue;
+    const base = papierkramStornoBaseNumber(v.number);
+    if (base && voided.has(base)) ids.add(v.lexofficeId);
+  }
+  return ids;
+}
+
+/** `R-0002-S` → `R-0002`, `R-0002-1` → `R-0002`; ohne Suffix `null`. */
+export function papierkramStornoBaseNumber(number: string): string | null {
+  if (number.endsWith("-S") || number.endsWith("-s")) return number.slice(0, -2);
+  const match = /^(.*)-\d+$/.exec(number);
+  return match?.[1] && match[1].length > 0 ? match[1] : null;
+}
 
 /** Abgleich je Geschäftsjahr: Was liegt vor, was fehlt noch vor der Kündigung? */
 export async function reconciliation() {
