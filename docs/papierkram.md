@@ -74,7 +74,7 @@ Jede Zeile hängt an `Rechnungsnummer` oder `Belegnummer`. Mehrere Zeilen = Teil
 
 ### Kontakte
 
-Aus `Kontakte.csv`: Name, Rolle (Kunde/Lieferant), Nummer, Anschrift, E-Mail, Telefon (wenn syntaktisch gültig), USt-IdNr., IBAN. Landestext → ISO-2 (`Deutschland` → `DE`). Vorhandene Kontakte: Treffer über Kunden-/Lieferantennummer, sonst eindeutiger Name. Lieferanten nur auf Belegen, die nicht in `Kontakte.csv` stehen, bleiben ohne `contactId` (Name am Beleg).
+Aus `Kontakte.csv`: Name, Rolle (Kunde/Lieferant), Nummer, Anschrift, E-Mail, Telefon (wenn syntaktisch gültig), USt-IdNr., IBAN. Landestext → ISO-2 (`Deutschland` → `DE`). Treffer zuerst über Kunden- bzw. Lieferantennummer. Gleicher Name einmal als Kunde und einmal als Lieferant → ein Kontakt mit beiden Rollen und beiden Nummern. Gleicher Name mit unterschiedlicher Nummer derselben Rolle → getrennte Kontakte; die Vorschau zählt die geplanten Kontakte (nicht die CSV-Zeilen) und warnt. Ohne Nummer: eindeutiger Name. Lieferanten nur auf Belegen, die nicht in `Kontakte.csv` stehen, bleiben ohne `contactId` (Name am Beleg).
 
 ### Kontoumsätze
 

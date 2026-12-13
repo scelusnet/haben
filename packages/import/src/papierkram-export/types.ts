@@ -161,6 +161,8 @@ export interface PapierkramExportDunning {
 
 export interface PapierkramExportPreview {
   contacts: PapierkramExportContact[];
+  /** Kontakte nach Nummern-Vorrang und Rollen-Merge (#3024), für die Vorschau-Zahl */
+  contactsPlanned: number;
   vouchers: PapierkramExportVoucher[];
   paymentRows: PapierkramExportPaymentRow[];
   bankAccounts: PapierkramBankAccount[];

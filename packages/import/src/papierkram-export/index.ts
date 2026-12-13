@@ -36,6 +36,14 @@ export {
   matchInvoicePdf,
   matchOfferPdf,
 } from "./pdfs.ts";
+export {
+  applyPapierkramContactMerge,
+  canMergePapierkramContact,
+  planPapierkramContacts,
+  rolesOfPapierkramContact,
+  type PapierkramContactRoles,
+  type PlannedPapierkramContact,
+} from "./kontakte.ts";
 export { mapExpense, mapInvoice, paymentsForExpense, paymentsForInvoice } from "./map.ts";
 export { papierkramExportSummary, readPapierkramExport } from "./source.ts";
 export { mapPapierkramTime, mapPapierkramTimes, minutesOfHhMm } from "./zeiten.ts";

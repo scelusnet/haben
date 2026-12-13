@@ -19,6 +19,7 @@ import {
   type InvoiceCsvRow,
 } from "./csv.ts";
 import { PapierkramExportError } from "./errors.ts";
+import { planPapierkramContacts } from "./kontakte.ts";
 import { mapExpense, mapInvoice, paymentsForExpense, paymentsForInvoice } from "./map.ts";
 import { indexPdfs, isSepaPath, type PapierkramPdfIndex } from "./pdfs.ts";
 import type { ImportedTimeResult } from "../zeiten.ts";
@@ -171,6 +172,7 @@ export function readPapierkramExport(archive: Uint8Array): PapierkramExportPrevi
   const files = unzipPapierkramExport(archive);
   const pflicht = requirePflichtCsv(files);
   const contacts = readKontakteCsv(pflicht.kontakte.bytes).filter((c) => c.name);
+  const contactPlan = planPapierkramContacts(contacts);
   const invoiceRows = readRechnungenCsv(pflicht.rechnungen.bytes);
   const expenseRows = readBelegeCsv(pflicht.belege.bytes);
   const paymentRows = readZahlungseingaengeCsv(pflicht.zahlungen.bytes);
@@ -183,7 +185,7 @@ export function readPapierkramExport(archive: Uint8Array): PapierkramExportPrevi
   const times = zeitCsv ? mapPapierkramTimes(readZeiteintraegeCsv(zeitCsv.bytes)) : [];
   const articles = warenCsv ? mapPapierkramArticles(readWarenCsv(warenCsv.bytes)) : [];
   const pdfs = indexPdfs(files);
-  const warnings = [...pdfs.warnings];
+  const warnings = [...pdfs.warnings, ...contactPlan.warnings];
   const { orders, dunnings } = ordersAndDunningsOf(files, pdfs, warnings);
   const { vouchers, draftsSkipped } = vouchersOf(invoiceRows, expenseRows, paymentRows, pdfs, warnings);
   const { withFile, withoutFile } = appendPreviewWarnings(warnings, vouchers, orders, dunnings, paymentRows, times, articles);
@@ -192,6 +194,7 @@ export function readPapierkramExport(archive: Uint8Array): PapierkramExportPrevi
   const paymentsGross: Cents = paymentRows.reduce((sum, row) => sum + row.amount, 0);
   return {
     contacts,
+    contactsPlanned: contactPlan.planned.length,
     vouchers,
     paymentRows,
     bankAccounts,
@@ -213,7 +216,7 @@ export function readPapierkramExport(archive: Uint8Array): PapierkramExportPrevi
 /** Kurzfassung für die Oberfläche und die Gegenprobe */
 export function papierkramExportSummary(preview: PapierkramExportPreview) {
   return {
-    contacts: preview.contacts.length,
+    contacts: preview.contactsPlanned,
     invoices: preview.vouchers.filter((v) => v.kind === "invoice").length,
     expenses: preview.vouchers.filter((v) => v.kind === "expense").length,
     paymentRows: preview.paymentRows.length,

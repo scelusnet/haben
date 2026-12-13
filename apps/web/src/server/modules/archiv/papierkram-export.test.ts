@@ -125,4 +125,41 @@ describe.skipIf(!testDatabaseUrl)("Papierkram-Export-Import (Postgres)", () => {
     const partial = items.find((item) => item.source === "papierkram-export" && item.number === "304");
     expect(partial).toBeTruthy();
   }, 30_000);
+
+  it("mergt Kunde und Lieferant gleichen Namens und legt zwei Kunden getrennt an (#3024)", async () => {
+    const kontakte = Buffer.from(
+      [
+        "Name;Kontaktart;Kunden-/Lieferantennr.;Straße (Post);PLZ (Post);Stadt (Post);Land (Post)",
+        "Acme GmbH;Kunde;K-100;S 1;12345;Stadt;Deutschland",
+        "Acme GmbH;Lieferant;L-200;S 1;12345;Stadt;Deutschland",
+        "Max Mustermann;Kunde;K-1;S 2;12345;Stadt;Deutschland",
+        "Max Mustermann;Kunde;K-2;S 3;12345;Stadt;Deutschland",
+      ].join("\n"),
+    );
+    const bytes = zipSync({
+      "CSVs/Kontakte.csv": kontakte,
+      "CSVs/Rechnungen.csv": fixture("Rechnungen.csv"),
+      "CSVs/Belege.csv": fixture("Belege.csv"),
+      "CSVs/Zahlungseingaenge.csv": strToU8("Buchung;Kundennummer;Rechnungsnummer;Belegnummer;Datum;Betrag\n"),
+    });
+    const preview = pk.pkSummary(pk.previewPapierkramExport(bytes));
+    expect(preview.contacts).toBe(3);
+    expect(preview.warnings.some((w: string) => /Acme GmbH.*beide Rollen/.test(w))).toBe(true);
+    expect(preview.warnings.some((w: string) => /Max Mustermann.*getrennt/.test(w))).toBe(true);
+
+    await pk.startPapierkramExportImport("test-user", bytes, "papierkram-kontakte.zip");
+    const run = await pk.latestPapierkramExportImport();
+    expect(run?.progress).toMatchObject({ contacts: 3, contactsLinked: 1 });
+    expect(run?.progress.papierkramExport?.warnings.some((w: string) => /Acme GmbH.*beide Rollen/.test(w))).toBe(true);
+    const rows = await sql`
+      select name, is_customer, is_supplier, kundennummer, lieferantennummer
+      from contacts
+      where name in ('Acme GmbH', 'Max Mustermann')
+      order by name, kundennummer`;
+    expect(rows).toEqual([
+      { name: "Acme GmbH", is_customer: true, is_supplier: true, kundennummer: "K-100", lieferantennummer: "L-200" },
+      { name: "Max Mustermann", is_customer: true, is_supplier: false, kundennummer: "K-1", lieferantennummer: null },
+      { name: "Max Mustermann", is_customer: true, is_supplier: false, kundennummer: "K-2", lieferantennummer: null },
+    ]);
+  }, 30_000);
 });

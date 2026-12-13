@@ -20,9 +20,29 @@ import {
   readZeiteintraegeCsv,
 } from "./csv.ts";
 import { PapierkramExportError } from "./errors.ts";
+import { planPapierkramContacts } from "./kontakte.ts";
 import { matchDeliveryNotePdf, matchDunningPdf, matchExpensePdf, matchInvoicePdf, matchOfferPdf } from "./pdfs.ts";
 import { papierkramExportSummary, readPapierkramExport } from "./source.ts";
+import type { PapierkramExportContact } from "./types.ts";
 import { mapPapierkramTimes, minutesOfHhMm } from "./zeiten.ts";
+
+function contact(name: string, art: PapierkramExportContact["art"], nummer: string): PapierkramExportContact {
+  return {
+    name,
+    art,
+    nummer,
+    strasse: "",
+    plz: "",
+    ort: "",
+    land: "DE",
+    email: "",
+    telefon: "",
+    ustId: "",
+    iban: "",
+    notiz: "",
+    raw: {},
+  };
+}
 
 const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "../../test-fixtures/papierkram-export");
 const fixture = (name: string) => readFileSync(join(fixtureDir, name));
@@ -338,5 +358,57 @@ describe("Papierkram-Export ZIP", () => {
     expect(gutschrift.voucher.net).toBe(-10_000);
     expect(gutschrift.voucher.tax).toBe(-1900);
     expect(gutschrift.voucher.categories).toEqual([{ categoryId: "Software/EDV", net: -10_000, tax: -1900, rate: 1900 }]);
+  });
+
+  it("plant Kunde+Lieferant gleichen Namens als einen Kontakt und warnt", () => {
+    const { planned, warnings } = planPapierkramContacts([
+      contact("Acme GmbH", "kunde", "K-100"),
+      contact("Acme GmbH", "lieferant", "L-200"),
+    ]);
+    expect(planned).toEqual([
+      {
+        name: "Acme GmbH",
+        isCustomer: true,
+        isSupplier: true,
+        kundennummer: "K-100",
+        lieferantennummer: "L-200",
+      },
+    ]);
+    expect(warnings.some((w) => /Acme GmbH.*beide Rollen/.test(w))).toBe(true);
+  });
+
+  it("plant zwei Kunden gleichen Namens getrennt und warnt", () => {
+    const { planned, warnings } = planPapierkramContacts([
+      contact("Max Mustermann", "kunde", "K-1"),
+      contact("Max Mustermann", "kunde", "K-2"),
+    ]);
+    expect(planned).toHaveLength(2);
+    expect(planned.map((row) => row.kundennummer)).toEqual(["K-1", "K-2"]);
+    expect(warnings.some((w) => /Max Mustermann.*getrennt/.test(w))).toBe(true);
+  });
+
+  it("zählt in der Vorschau geplante Kontakte statt CSV-Zeilen", () => {
+    const kontakte = strToU8(
+      [
+        "Name;Kontaktart;Kunden-/Lieferantennr.",
+        "Acme GmbH;Kunde;K-100",
+        "Acme GmbH;Lieferant;L-200",
+        "Max Mustermann;Kunde;K-1",
+        "Max Mustermann;Kunde;K-2",
+      ].join("\n"),
+    );
+    const preview = readPapierkramExport(
+      zipSync({
+        "CSVs/Kontakte.csv": kontakte,
+        "CSVs/Rechnungen.csv": fixture("Rechnungen.csv"),
+        "CSVs/Belege.csv": fixture("Belege.csv"),
+        "CSVs/Zahlungseingaenge.csv": fixture("Zahlungseingaenge.csv"),
+      }),
+    );
+    expect(preview.contacts).toHaveLength(4);
+    expect(preview.contactsPlanned).toBe(3);
+    expect(papierkramExportSummary(preview).contacts).toBe(3);
+    expect(preview.warnings.some((w) => /Acme GmbH.*beide Rollen/.test(w))).toBe(true);
+    expect(preview.warnings.some((w) => /Max Mustermann.*getrennt/.test(w))).toBe(true);
   });
 });

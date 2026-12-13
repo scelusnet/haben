@@ -1,12 +1,16 @@
 import {
+  applyPapierkramContactMerge,
+  canMergePapierkramContact,
   PapierkramExportError,
   papierkramExportSummary,
   readPapierkramExport,
+  rolesOfPapierkramContact,
   type PapierkramExportContact,
   type PapierkramExportPreview,
   type PapierkramExportVoucher,
+  type PlannedPapierkramContact,
 } from "@haben/import";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { withActor } from "../../db/actor.ts";
 import { db, schema, type Tx } from "../../db/index.ts";
 import type { LexofficeImportProgress, PapierkramExportProgress } from "../../db/schema.ts";
@@ -142,16 +146,22 @@ async function importContacts(
   progress: LexofficeImportProgress,
 ): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
+  const warned = new Set<string>();
+  const warn = (key: string, message: string) => {
+    if (warned.has(key) || !progress.papierkramExport) return;
+    warned.add(key);
+    progress.papierkramExport.warnings.push(message);
+  };
   await withActor(actor, async (tx) => {
     for (const contact of contacts) {
       if (!contact.name) continue;
-      const existing = await findContact(tx, contact);
-      if (existing) {
-        progress.contactsLinked += 1;
-        remember(ids, contact, existing);
-        continue;
-      }
       try {
+        const resolved = await resolveContact(tx, contact, warn);
+        if (resolved.id) {
+          progress.contactsLinked += 1;
+          remember(ids, contact, resolved.id);
+          continue;
+        }
         const created = await insertContact(tx, contactInputOf(contact), { vergeben: false });
         progress.contacts += 1;
         remember(ids, contact, created.id);
@@ -175,12 +185,11 @@ function remember(ids: Map<string, string>, contact: PapierkramExportContact, id
 }
 
 function contactInputOf(contact: PapierkramExportContact): ContactInput {
-  const isCustomer = contact.art === "kunde" || contact.art === "beide" || contact.art === "unbekannt";
-  const isSupplier = contact.art === "lieferant" || contact.art === "beide";
+  const roles = rolesOfPapierkramContact(contact);
   return {
     name: contact.name,
-    kundennummer: isCustomer ? contact.nummer : "",
-    lieferantennummer: isSupplier ? contact.nummer : "",
+    kundennummer: roles.isCustomer ? contact.nummer : "",
+    lieferantennummer: roles.isSupplier ? contact.nummer : "",
     adresszusatz: "",
     strasse: contact.strasse,
     plz: contact.plz,
@@ -194,8 +203,8 @@ function contactInputOf(contact: PapierkramExportContact): ContactInput {
     unsereLieferantennummer: "",
     defaultFormat: null,
     language: "de",
-    isCustomer: isCustomer || !isSupplier,
-    isSupplier,
+    isCustomer: roles.isCustomer,
+    isSupplier: roles.isSupplier,
   };
 }
 
@@ -203,23 +212,136 @@ function looksEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-async function findContact(tx: Tx, contact: PapierkramExportContact): Promise<string | null> {
+type ContactRow = PlannedPapierkramContact & { id: string };
+
+async function resolveContact(
+  tx: Tx,
+  contact: PapierkramExportContact,
+  warn: (key: string, message: string) => void,
+): Promise<{ id: string } | { id: null }> {
+  const roles = rolesOfPapierkramContact(contact);
+  const nameKey = contact.name.toLowerCase();
+
   if (contact.nummer) {
-    const byNumber = await tx
-      .select({ id: schema.contacts.id })
-      .from(schema.contacts)
-      .where(and(eq(schema.contacts.kundennummer, contact.nummer)))
-      .limit(1);
-    if (byNumber[0]) return byNumber[0].id;
-    const bySupplier = await tx.select({ id: schema.contacts.id }).from(schema.contacts).where(eq(schema.contacts.lieferantennummer, contact.nummer)).limit(1);
-    if (bySupplier[0]) return bySupplier[0].id;
+    const byNumber = await findContactByNumber(tx, contact.nummer, roles);
+    if (byNumber) {
+      await mergeContactIfNeeded(tx, byNumber, roles, contact.nummer);
+      return { id: byNumber.id };
+    }
+
+    const sameName = await findContactsByName(tx, contact.name);
+    const mergeable = sameName.find((row) => canMergePapierkramContact(row, roles, contact.nummer));
+    if (mergeable) {
+      await mergeContactIfNeeded(tx, mergeable, roles, contact.nummer);
+      warn(
+        `merge:${nameKey}`,
+        `Kontakt „${contact.name}“ als Kunde und Lieferant — wird zu einem Kontakt mit beiden Rollen.`,
+      );
+      return { id: mergeable.id };
+    }
+    if (sameName.length > 0) {
+      warn(
+        `split:${nameKey}`,
+        `Kontakt „${contact.name}“ mehrfach mit unterschiedlicher Nummer — werden getrennt angelegt.`,
+      );
+    }
+    return { id: null };
   }
-  const matches = await tx
-    .select({ id: schema.contacts.id })
+
+  const sameName = await findContactsByName(tx, contact.name);
+  if (sameName.length === 1) {
+    const row = sameName[0]!;
+    await mergeContactIfNeeded(tx, row, roles, "");
+    return { id: row.id };
+  }
+  return { id: null };
+}
+
+async function findContactByNumber(tx: Tx, nummer: string, roles: { isCustomer: boolean; isSupplier: boolean }): Promise<ContactRow | null> {
+  if (roles.isCustomer) {
+    const [row] = await tx
+      .select({
+        id: schema.contacts.id,
+        name: schema.contacts.name,
+        isCustomer: schema.contacts.isCustomer,
+        isSupplier: schema.contacts.isSupplier,
+        kundennummer: schema.contacts.kundennummer,
+        lieferantennummer: schema.contacts.lieferantennummer,
+      })
+      .from(schema.contacts)
+      .where(eq(schema.contacts.kundennummer, nummer))
+      .limit(1);
+    if (row) return row;
+  }
+  if (roles.isSupplier) {
+    const [row] = await tx
+      .select({
+        id: schema.contacts.id,
+        name: schema.contacts.name,
+        isCustomer: schema.contacts.isCustomer,
+        isSupplier: schema.contacts.isSupplier,
+        kundennummer: schema.contacts.kundennummer,
+        lieferantennummer: schema.contacts.lieferantennummer,
+      })
+      .from(schema.contacts)
+      .where(eq(schema.contacts.lieferantennummer, nummer))
+      .limit(1);
+    if (row) return row;
+  }
+  return null;
+}
+
+async function findContactsByName(tx: Tx, name: string): Promise<ContactRow[]> {
+  return tx
+    .select({
+      id: schema.contacts.id,
+      name: schema.contacts.name,
+      isCustomer: schema.contacts.isCustomer,
+      isSupplier: schema.contacts.isSupplier,
+      kundennummer: schema.contacts.kundennummer,
+      lieferantennummer: schema.contacts.lieferantennummer,
+    })
     .from(schema.contacts)
-    .where(sql`lower(btrim(${schema.contacts.name})) = lower(btrim(${contact.name}))`)
-    .limit(2);
-  return matches.length === 1 ? matches[0]!.id : null;
+    .where(sql`lower(btrim(${schema.contacts.name})) = lower(btrim(${name}))`)
+    .limit(5);
+}
+
+async function mergeContactIfNeeded(
+  tx: Tx,
+  existing: ContactRow,
+  roles: { isCustomer: boolean; isSupplier: boolean },
+  nummer: string,
+): Promise<boolean> {
+  const before = {
+    isCustomer: existing.isCustomer,
+    isSupplier: existing.isSupplier,
+    kundennummer: existing.kundennummer,
+    lieferantennummer: existing.lieferantennummer,
+  };
+  applyPapierkramContactMerge(existing, roles, nummer);
+  if (
+    before.isCustomer === existing.isCustomer &&
+    before.isSupplier === existing.isSupplier &&
+    before.kundennummer === existing.kundennummer &&
+    before.lieferantennummer === existing.lieferantennummer
+  ) {
+    return false;
+  }
+  await tx
+    .update(schema.contacts)
+    .set({
+      isCustomer: existing.isCustomer,
+      isSupplier: existing.isSupplier,
+      kundennummer: existing.kundennummer,
+      lieferantennummer: existing.lieferantennummer,
+    })
+    .where(eq(schema.contacts.id, existing.id));
+  return true;
+}
+
+async function findContact(tx: Tx, contact: PapierkramExportContact): Promise<string | null> {
+  const resolved = await resolveContact(tx, contact, () => {});
+  return resolved.id;
 }
 
 async function importVoucher(
